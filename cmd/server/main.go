@@ -81,9 +81,7 @@ func main() {
 	// Middleware
 	app.Use(recover.New())  // Recover from panics
 	app.Use(compress.New()) // Compress responses
-	app.Use(logger.New(logger.Config{
-		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
-	}))
+	app.Use(logger.New())
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     strings.Join(config.GetAllowedOrigins(), ","),
 		AllowHeaders:     "Origin, Content-Type, Accept, Authorization",

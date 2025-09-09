@@ -14,6 +14,7 @@ import (
 	"backend-server/internal/repository"
 	"backend-server/internal/router"
 	"backend-server/internal/service"
+	"backend-server/internal/websocket" // Import package websocket
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/compress"
@@ -28,22 +29,28 @@ func main() {
 
 	// Connect to MongoDB
 	db := config.ConnectDB()
-	
+
 	// Handle database connection cleanup
 	go func() {
 		sigChan := make(chan os.Signal, 1)
 		signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 		<-sigChan
-		
+
 		log.Println("Closing database connection...")
-		
+
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		
+
 		if err := db.Client().Disconnect(ctx); err != nil {
 			log.Printf("Error disconnecting from MongoDB: %v", err)
 		}
 	}()
+
+	// Inisialisasi WebSocket Manager dan Handlers
+	wsManager := websocket.NewManager()
+	chatWSHandler := websocket.NewChatHandler(wsManager.GetServer())
+	wsManager.RegisterChatHandlers(chatWSHandler)
+	defer wsManager.GetServer().Close() // Pastikan WebSocket server ditutup
 
 	// Initialize repositories
 	userRepo := repository.NewUserRepository(db)
@@ -89,8 +96,8 @@ func main() {
 		AllowMethods:     "GET,POST,PUT,DELETE,OPTIONS",
 	}))
 
-	// Setup routes
-	router.SetupRoutes(app, handlers)
+	// Setup routes, termasuk rute WebSocket
+	router.SetupRoutes(app, handlers, wsManager)
 
 	// Start server with graceful shutdown
 	go func() {

@@ -5,27 +5,37 @@ import (
 	"backend-server/internal/middleware"
 	"backend-server/internal/websocket"
 
+	// Menggunakan adaptor untuk mengintegrasikan handler HTTP standar ke Fiber
+	"github.com/gofiber/adaptor/v2"
 	"github.com/gofiber/fiber/v2"
-	fiberws "github.com/gofiber/websocket/v2"
 )
 
 type Router struct {
-	app      *fiber.App
-	handlers *handler.Handlers
+	app       *fiber.App
+	handlers  *handler.Handlers
+	wsManager *websocket.Manager // Tambahkan WebSocket Manager
 }
 
 // NewRouter membuat instance router baru
-func NewRouter(app *fiber.App, handlers *handler.Handlers) *Router {
+func NewRouter(app *fiber.App, handlers *handler.Handlers, wsManager *websocket.Manager) *Router {
 	return &Router{
-		app:      app,
-		handlers: handlers,
+		app:       app,
+		handlers:  handlers,
+		wsManager: wsManager,
 	}
 }
 
 // SetupRoutes mengatur semua rute aplikasi
-func SetupRoutes(app *fiber.App, handlers *handler.Handlers) {
-	router := NewRouter(app, handlers)
+func SetupRoutes(app *fiber.App, handlers *handler.Handlers, wsManager *websocket.Manager) {
+	router := NewRouter(app, handlers, wsManager)
 	
+	// Integrasikan server go-socket.io ke rute /socket.io/
+	// Ini menggantikan implementasi fiberws yang sebelumnya
+	app.Use("/socket.io/", adaptor.HTTPHandler(wsManager.GetServer()))
+
+	// Jalankan server go-socket.io di goroutine terpisah
+	go router.wsManager.GetServer().Serve()
+
 	// API routes with version
 	api := app.Group("/api/v1")
 
@@ -34,7 +44,6 @@ func SetupRoutes(app *fiber.App, handlers *handler.Handlers) {
 	router.setupUserRoutes(api)
 	router.setupChatRoutes(api)
 	router.setupGroupRoutes(api)
-	router.setupWebSocketRoutes()
 }
 
 // setupAuthRoutes mengatur rute autentikasi
@@ -79,24 +88,4 @@ func (r *Router) setupGroupRoutes(router fiber.Router) {
 	// Messages
 	groups.Get("/:group_id/messages", r.handlers.GroupHandler.GetGroupMessages)
 	groups.Post("/:group_id/messages", r.handlers.GroupHandler.SendGroupMessage)
-}
-
-// setupWebSocketRoutes mengatur rute WebSocket
-func (r *Router) setupWebSocketRoutes() {
-	// Middleware untuk autentikasi WebSocket
-	r.app.Use("/ws", middleware.AuthMiddleware())
-	
-	// Middleware untuk upgrade ke WebSocket
-	r.app.Use("/ws", func(c *fiber.Ctx) error {
-		if fiberws.IsWebSocketUpgrade(c) {
-			c.Locals("allowed", true)
-			return c.Next()
-		}
-		return fiber.ErrUpgradeRequired
-	})
-
-	// Handler WebSocket
-	r.app.Get("/ws", fiberws.New(websocket.HandleWebSocket, fiberws.Config{
-		EnableCompression: true,
-	}))
 }
